@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rental Manager</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app" v-cloak>
+    <header class="app-header">
+      <h1>Rental Manager</h1>
+      <nav>
+        <a :class="{ active: view === 'dashboard' }" @click="view = 'dashboard'">Dashboard</a>
+        <a :class="{ active: view === 'properties' }" @click="view = 'properties'">Properties</a>
+        <a :class="{ active: view === 'payments' }" @click="view = 'payments'">Payments</a>
+        <a :class="{ active: view === 'expenses' }" @click="view = 'expenses'">Expenses</a>
+        <a :class="{ active: view === 'tenants' }" @click="view = 'tenants'">Tenants</a>
+      </nav>
+    </header>
+
+    <div class="main-content">
+
+      <!-- Dashboard -->
+      <div v-if="view === 'dashboard'">
+        <div class="summary-grid">
+          <div class="summary-card">
+            <div class="label">Properties</div>
+            <div class="value neutral">{{ summary.propertyCount }}</div>
+          </div>
+          <div class="summary-card">
+            <div class="label">Tenants</div>
+            <div class="value neutral">{{ allTenants.length }}</div>
+          </div>
+          <div class="summary-card">
+            <div class="label">Total Rent</div>
+            <div class="value neutral">${{ summary.totalMonthlyRent.toLocaleString() }}</div>
+          </div>
+          <div class="summary-card">
+            <div class="label">Rent Due</div>
+            <div class="value neutral">${{ summary.rentOutstanding.toLocaleString() }}</div>
+          </div>
+          <div class="summary-card">
+            <div class="label">Rent Received</div>
+            <div class="value positive">${{ summary.totalRentReceived.toLocaleString() }}</div>
+          </div>
+          <div class="summary-card">
+            <div class="label">Expenses</div>
+            <div class="value negative">${{ summary.totalExpenses.toLocaleString() }}</div>
+          </div>
+          <div class="summary-card">
+            <div class="label">Net Income</div>
+            <div :class="['value', summary.netIncome >= 0 ? 'positive' : 'negative']">
+              ${{ summary.netIncome.toLocaleString() }}
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Properties</h2>
+            <button class="btn btn-primary btn-sm" @click="openAddProperty()">+ Add</button>
+          </div>
+          <div v-if="properties.length === 0" class="empty-state">
+            <p>No properties yet.</p>
+          </div>
+          <div class="table-wrapper" v-else>
+            <table>
+              <thead>
+                <tr><th>Name</th><th>Address</th><th>Rent</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in properties" :key="p.id">
+                  <td>{{ p.name }}</td>
+                  <td class="text-muted">{{ p.address || '—' }}</td>
+                  <td>${{ (p.monthly_rent || 0).toLocaleString() }}</td>
+                  <td class="actions-cell">
+                    <button class="btn btn-secondary btn-sm" @click="viewProperty(p)">View</button>
+                    <button class="btn btn-secondary btn-sm" @click="openEditProperty(p)">Edit</button>
+                    <button class="btn btn-danger btn-sm" @click="deleteProperty(p.id)">Delete</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Properties List -->
+      <div v-if="view === 'properties'">
+        <div class="card">
+          <div class="card-header">
+            <h2>All Properties</h2>
+            <button class="btn btn-primary btn-sm" @click="openAddProperty()">+ Add</button>
+          </div>
+          <div v-if="properties.length === 0" class="empty-state">
+            <p>No properties yet.</p>
+          </div>
+          <div class="table-wrapper" v-else>
+            <table>
+              <thead>
+                <tr><th>Name</th><th>Address</th><th>Rent</th><th>Tenants</th><th>Payments</th><th>Expenses</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in properties" :key="p.id">
+                  <td>{{ p.name }}</td>
+                  <td class="text-muted">{{ p.address || '—' }}</td>
+                  <td>${{ (p.monthly_rent || 0).toLocaleString() }}</td>
+                  <td>{{ tenantCounts[p.id] || 0 }}</td>
+                  <td>{{ paymentCounts[p.id] || 0 }}</td>
+                  <td>{{ expenseCounts[p.id] || 0 }}</td>
+                  <td class="actions-cell">
+                    <button class="btn btn-secondary btn-sm" @click="viewProperty(p)">View</button>
+                    <button class="btn btn-secondary btn-sm" @click="openEditProperty(p)">Edit</button>
+                    <button class="btn btn-danger btn-sm" @click="deleteProperty(p.id)">Delete</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Property Detail -->
+      <div v-if="view === 'property-detail'">
+        <button class="btn btn-secondary btn-sm mb-1" @click="view = 'properties'">← Back</button>
+        <div class="card" v-if="selectedProperty">
+          <div class="card-header">
+            <h2>{{ selectedProperty.name }}</h2>
+            <button class="btn btn-secondary btn-sm" @click="openEditProperty(selectedProperty)">Edit</button>
+          </div>
+          <p class="text-muted">{{ selectedProperty.address || 'No address' }}</p>
+          <p class="property-rent">${{ (selectedProperty.monthly_rent || 0).toLocaleString() }}/month</p>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Tenants</h2>
+            <button class="btn btn-primary btn-sm" @click="openAddTenant(selectedProperty)">+ Add</button>
+          </div>
+          <div v-if="propertyTenants.length === 0" class="empty-state"><p>No tenants yet.</p></div>
+          <div class="table-wrapper" v-else>
+            <table>
+              <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Lease End</th><th>Rent</th><th>Actions</th></tr></thead>
+              <tbody>
+                <tr v-for="t in propertyTenants" :key="t.id">
+                  <td>{{ t.name }}</td>
+                  <td class="text-muted">{{ t.email || '—' }}</td>
+                  <td class="text-muted">{{ t.phone || '—' }}</td>
+                  <td>{{ t.lease_end || '—' }}</td>
+                  <td>${{ (t.monthly_rent || 0).toLocaleString() }}</td>
+                  <td class="actions-cell">
+                    <button class="btn btn-secondary btn-sm" @click="openEditTenant(t)">Edit</button>
+                    <button class="btn btn-danger btn-sm" @click="deleteTenant(t.id)">Delete</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Payments</h2>
+            <button class="btn btn-primary btn-sm" @click="openAddPayment(selectedProperty)">+ Record</button>
+          </div>
+          <div v-if="propertyPayments.length === 0" class="empty-state"><p>No payments yet.</p></div>
+          <div class="table-wrapper" v-else>
+            <table>
+              <thead><tr><th>Amount</th><th>Period</th><th>Date</th><th>Actions</th></tr></thead>
+              <tbody>
+                <tr v-for="pmt in propertyPayments" :key="pmt.id">
+                  <td>${{ pmt.amount.toLocaleString() }}</td>
+                  <td>{{ pmt.period }}</td>
+                  <td>{{ pmt.paid_date }}</td>
+                  <td class="actions-cell"><button class="btn btn-danger btn-sm" @click="deletePayment(pmt.id)">Delete</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Expenses</h2>
+            <button class="btn btn-primary btn-sm" @click="openAddExpense(selectedProperty)">+ Log</button>
+          </div>
+          <div v-if="propertyExpenses.length === 0" class="empty-state"><p>No expenses yet.</p></div>
+          <div class="table-wrapper" v-else>
+            <table>
+              <thead><tr><th>Category</th><th>Amount</th><th>Date</th><th>Notes</th><th>Actions</th></tr></thead>
+              <tbody>
+                <tr v-for="exp in propertyExpenses" :key="exp.id">
+                  <td>{{ exp.category }}</td>
+                  <td>${{ exp.amount.toLocaleString() }}</td>
+                  <td>{{ exp.date }}</td>
+                  <td class="text-muted">{{ exp.notes || '—' }}</td>
+                  <td class="actions-cell"><button class="btn btn-danger btn-sm" @click="deleteExpense(exp.id)">Delete</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- All Payments -->
+      <div v-if="view === 'payments'">
+        <div class="card">
+          <div class="card-header">
+            <h2>All Payments</h2>
+            <button class="btn btn-primary btn-sm" @click="openAddPayment()">+ Record</button>
+          </div>
+          <div v-if="allPayments.length === 0" class="empty-state"><p>No payments recorded.</p></div>
+          <div class="table-wrapper" v-else>
+            <table>
+              <thead><tr><th>Property</th><th>Amount</th><th>Period</th><th>Date</th><th>Actions</th></tr></thead>
+              <tbody>
+                <tr v-for="pmt in allPayments" :key="pmt.id">
+                  <td>{{ propertyName(pmt.property_id) }}</td>
+                  <td>${{ pmt.amount.toLocaleString() }}</td>
+                  <td>{{ pmt.period }}</td>
+                  <td>{{ pmt.paid_date }}</td>
+                  <td class="actions-cell"><button class="btn btn-danger btn-sm" @click="deletePayment(pmt.id)">Delete</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- All Expenses -->
+      <div v-if="view === 'expenses'">
+        <div class="card">
+          <div class="card-header">
+            <h2>All Expenses</h2>
+            <button class="btn btn-primary btn-sm" @click="openAddExpense()">+ Log</button>
+          </div>
+          <div v-if="allExpenses.length === 0" class="empty-state"><p>No expenses logged.</p></div>
+          <div class="table-wrapper" v-else>
+            <table>
+              <thead><tr><th>Property</th><th>Category</th><th>Amount</th><th>Date</th><th>Notes</th><th>Actions</th></tr></thead>
+              <tbody>
+                <tr v-for="exp in allExpenses" :key="exp.id">
+                  <td>{{ propertyName(exp.property_id) }}</td>
+                  <td>{{ exp.category }}</td>
+                  <td>${{ exp.amount.toLocaleString() }}</td>
+                  <td>{{ exp.date }}</td>
+                  <td class="text-muted">{{ exp.notes || '—' }}</td>
+                  <td class="actions-cell"><button class="btn btn-danger btn-sm" @click="deleteExpense(exp.id)">Delete</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- All Tenants -->
+      <div v-if="view === 'tenants'">
+        <div class="card">
+          <div class="card-header">
+            <h2>All Tenants</h2>
+            <button class="btn btn-primary btn-sm" @click="openAddTenant()">+ Add</button>
+          </div>
+          <div v-if="allTenants.length === 0" class="empty-state"><p>No tenants yet.</p></div>
+          <div class="table-wrapper" v-else>
+            <table>
+              <thead><tr><th>Name</th><th>Property</th><th>Email</th><th>Phone</th><th>Lease End</th><th>Rent</th><th>Actions</th></tr></thead>
+              <tbody>
+                <tr v-for="t in allTenants" :key="t.id">
+                  <td>{{ t.name }}</td>
+                  <td>{{ propertyName(t.property_id) }}</td>
+                  <td class="text-muted">{{ t.email || '—' }}</td>
+                  <td class="text-muted">{{ t.phone || '—' }}</td>
+                  <td>{{ t.lease_end || '—' }}</td>
+                  <td>${{ (t.monthly_rent || 0).toLocaleString() }}</td>
+                  <td class="actions-cell">
+                    <button class="btn btn-secondary btn-sm" @click="openEditTenant(t)">Edit</button>
+                    <button class="btn btn-danger btn-sm" @click="deleteTenant(t.id)">Delete</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modals -->
+      <div class="modal-overlay" v-if="showPropertyForm" @click.self="showPropertyForm = false">
+        <div class="modal">
+          <h2>{{ editingProperty ? 'Edit Property' : 'Add Property' }}</h2>
+          <form @submit.prevent="saveProperty()">
+            <label for="prop-name">Property Name</label>
+            <input id="prop-name" v-model="propertyForm.name" required>
+            <label for="prop-addr">Address</label>
+            <input id="prop-addr" v-model="propertyForm.address">
+            <label for="prop-rent">Monthly Rent ($)</label>
+            <input id="prop-rent" v-model.number="propertyForm.monthly_rent" type="number" min="0" step="0.01">
+            <div class="form-actions">
+              <button type="button" class="btn btn-secondary" @click="showPropertyForm = false">Cancel</button>
+              <button type="submit" class="btn btn-primary">{{ editingProperty ? 'Save' : 'Add' }}</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="modal-overlay" v-if="showPaymentForm" @click.self="showPaymentForm = false">
+        <div class="modal">
+          <h2>Record Payment</h2>
+          <form @submit.prevent="savePayment()">
+            <label for="pay-prop">Property</label>
+            <select id="pay-prop" v-model="paymentForm.property_id" required>
+              <option value="">Select...</option>
+              <option v-for="p in properties" :key="p.id" :value="p.id">{{ p.name }}</option>
+            </select>
+            <div class="form-row">
+              <div><label for="pay-amt">Amount ($)</label><input id="pay-amt" v-model.number="paymentForm.amount" type="number" min="0" step="0.01" required></div>
+              <div><label for="pay-period">Period (YYYY-MM)</label><input id="pay-period" v-model="paymentForm.period" placeholder="2025-06"></div>
+            </div>
+            <label for="pay-date">Paid Date</label>
+            <input id="pay-date" v-model="paymentForm.paid_date" type="date">
+            <div class="form-actions">
+              <button type="button" class="btn btn-secondary" @click="showPaymentForm = false">Cancel</button>
+              <button type="submit" class="btn btn-primary">Record</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="modal-overlay" v-if="showExpenseForm" @click.self="showExpenseForm = false">
+        <div class="modal">
+          <h2>Log Expense</h2>
+          <form @submit.prevent="saveExpense()">
+            <label for="exp-prop">Property</label>
+            <select id="exp-prop" v-model="expenseForm.property_id" required>
+              <option value="">Select...</option>
+              <option v-for="p in properties" :key="p.id" :value="p.id">{{ p.name }}</option>
+            </select>
+            <div class="form-row">
+              <div><label for="exp-amt">Amount ($)</label><input id="exp-amt" v-model.number="expenseForm.amount" type="number" min="0" step="0.01" required></div>
+              <div><label for="exp-cat">Category</label>
+                <select id="exp-cat" v-model="expenseForm.category">
+                  <option>Repairs & Maintenance</option><option>Taxes</option><option>Insurance</option>
+                  <option>Utilities</option><option>Management</option><option>Mortgage</option><option>Other</option>
+                </select>
+              </div>
+            </div>
+            <label for="exp-date">Date</label>
+            <input id="exp-date" v-model="expenseForm.date" type="date">
+            <label for="exp-notes">Notes</label>
+            <textarea id="exp-notes" v-model="expenseForm.notes" rows="2"></textarea>
+            <div class="form-actions">
+              <button type="button" class="btn btn-secondary" @click="showExpenseForm = false">Cancel</button>
+              <button type="submit" class="btn btn-primary">Log</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="modal-overlay" v-if="showTenantForm" @click.self="showTenantForm = false">
+        <div class="modal">
+          <h2>{{ editingTenant ? 'Edit Tenant' : 'Add Tenant' }}</h2>
+          <form @submit.prevent="saveTenant()">
+            <label for="t-prop">Property</label>
+            <select id="t-prop" v-model="tenantForm.property_id" required>
+              <option value="">Select...</option>
+              <option v-for="p in properties" :key="p.id" :value="p.id">{{ p.name }}</option>
+            </select>
+            <label for="t-name">Name</label>
+            <input id="t-name" v-model="tenantForm.name" required>
+            <div class="form-row">
+              <div><label for="t-email">Email</label><input id="t-email" v-model="tenantForm.email" type="email"></div>
+              <div><label for="t-phone">Phone</label><input id="t-phone" v-model="tenantForm.phone"></div>
+            </div>
+            <div class="form-row">
+              <div><label for="t-start">Lease Start</label><input id="t-start" v-model="tenantForm.lease_start" type="date"></div>
+              <div><label for="t-end">Lease End</label><input id="t-end" v-model="tenantForm.lease_end" type="date"></div>
+            </div>
+            <label for="t-rent">Monthly Rent ($)</label>
+            <input id="t-rent" v-model.number="tenantForm.monthly_rent" type="number" min="0" step="0.01">
+            <div class="form-actions">
+              <button type="button" class="btn btn-secondary" @click="showTenantForm = false">Cancel</button>
+              <button type="submit" class="btn btn-primary">{{ editingTenant ? 'Save' : 'Add' }}</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
